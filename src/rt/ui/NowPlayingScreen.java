@@ -12,7 +12,8 @@ import rt.store.Prefs;
 /**
  * The player. OK is play / pause (and play again once a song is over); the big button shows what OK will do.
  * The d-pad only moves between the progress bar and the buttons; OK presses the one it is on. Left / Right
- * seek 10 seconds only while the progress bar is selected. Volume is the phone's side keys, 0 marks a favorite.
+ * seek 10 seconds only while the progress bar is selected, and change the volume on the volume bar (the
+ * phone's side keys do it too). 0 marks a favorite.
  */
 public final class NowPlayingScreen extends Screen implements Playback.Listener, Thumbs.Listener
 {
@@ -21,7 +22,7 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
     private boolean shown;
     private long volumeShownAt;
     // What the d-pad is on: the progress bar (left/right seek) or one of the buttons.
-    private static final int BAR = 0, PREV = 1, PLAY = 2, NEXT = 3, STAR = 4;
+    private static final int BAR = 0, VOL = 5, PREV = 1, PLAY = 2, NEXT = 3, STAR = 4;
     private int focus = PLAY;
     private int unknownKey;   // shown for a moment so the phone's volume key codes can be learnt
 
@@ -72,14 +73,14 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
 
         // Cover (as large as the room allows), or the reason nothing plays.
         int textH = Theme.TITLE.getHeight() * 2 + Theme.SMALL.getHeight() * 2 + 40;   // title, channel, bar, times
-        int avail = controlsY - top - 16 - textH;
+        int avail = controlsY - top - 36 - textH;
         int coverH = Math.min((width - 24) * 9 / 16, avail);
         int coverW = coverH * 16 / 9;
         if (state == Playback.FAILED)
         {
             g.setFont(Theme.SMALL);
             g.setColor(Theme.ERROR);
-            int lines = Math.max(3, Math.min(8, (controlsY - top - textH) / Theme.SMALL.getHeight()));
+            int lines = Math.max(3, Math.min(8, (controlsY - top - 20 - textH) / Theme.SMALL.getHeight()));
             wrapped(g, pb.error(), Theme.SMALL, 12, y, width - 24, lines);
             y += lines * Theme.SMALL.getHeight() + 6;
         }
@@ -151,15 +152,29 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
         g.setColor(app.favorites.has(t.id) ? Theme.ACCENT : Theme.MUTED);
         Icons.star(g, width - 26, cy + btn / 2, 10, app.favorites.has(t.id));
 
-        if (System.currentTimeMillis() - volumeShownAt < 1500)
+        // Volume: always visible, a speaker icon and a bar just above the buttons.
+        int vy = controlsY - 18;
+        int vx = 34;
+        int vw = width - vx - 44;
+        int level = app.prefs.volume;
+        if (focus == VOL)
         {
-            int vw = width - 24;
-            int vy = controlsY - 8;
-            g.setColor(Theme.LINE);
-            g.fillRect(12, vy, vw, 4);
-            g.setColor(Theme.TEXT);
-            g.fillRect(12, vy, vw * app.prefs.volume / 100, 4);
-            if (unknownKey != 0) { g.setFont(Theme.SMALL); g.drawString("key " + unknownKey, width - 12, vy - Theme.SMALL.getHeight() - 2, Graphics.TOP | Graphics.RIGHT); }
+            g.setColor(Theme.ACCENT);
+            g.drawRect(8, vy - 7, width - 16, 18);
+        }
+        g.setColor(Theme.MUTED);
+        g.fillRect(14, vy - 2, 4, 8);
+        g.fillTriangle(18, vy + 2, 24, vy - 4, 24, vy + 8);
+        if (level > 0) { g.drawArc(22, vy - 3, 8, 10, -50, 100); }
+        g.setColor(Theme.LINE);
+        g.fillRect(vx, vy, vw, 4);
+        g.setColor(Theme.TEXT);
+        g.fillRect(vx, vy, vw * level / 100, 4);
+        g.setFont(Theme.SMALL);
+        g.drawString(String.valueOf(level), width - 12, vy - Theme.SMALL.getHeight() / 2 + 2, Graphics.TOP | Graphics.RIGHT);
+        if (unknownKey != 0 && System.currentTimeMillis() - volumeShownAt < 2000)
+        {
+            g.drawString("key " + unknownKey, width - 12, vy - Theme.SMALL.getHeight() - 8, Graphics.TOP | Graphics.RIGHT);
         }
     }
 
@@ -206,8 +221,9 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
     {
         Playback pb = app.playback;
         if (action == FIRE) { press(); }
-        else if (action == UP) { focus = BAR; }
-        else if (action == DOWN) { if (focus == BAR) { focus = PLAY; } }
+        else if (action == UP) { focus = focus == BAR ? BAR : focus == VOL ? BAR : VOL; }
+        else if (action == DOWN) { focus = focus == BAR ? VOL : PLAY; }
+        else if (focus == VOL) { volume(action == LEFT ? -10 : 10); }
         else if (focus == BAR)
         {
             pb.seek(pb.position() + (action == LEFT ? -10000 : 10000));
