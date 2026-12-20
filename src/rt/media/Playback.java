@@ -98,6 +98,14 @@ public final class Playback implements PlayerListener
             track = (Track) queue.elementAt(i);
             gen = ++generation;
             release();
+            if (track.seconds() > MAX_SECONDS)
+            {
+                state = FAILED;
+                error = "Too long (over " + (MAX_SECONDS / 60) + " min): the phone could run out of memory";
+                finished = false;
+                changed();
+                return;
+            }
             state = LOADING;
             finished = false;
             error = "";
@@ -109,6 +117,8 @@ public final class Playback implements PlayerListener
         }).start();
     }
 
+    /** The phone's player may hold a whole stream in memory; a long concert could take the phone down. */
+    private static final int MAX_SECONDS = 30 * 60;
     private static final int WAY_SPEAKER = 0;
     private static final int WAY_URL = 1;
     private static final int WAY_STREAM = 2;
@@ -125,6 +135,10 @@ public final class Playback implements PlayerListener
     {
         boolean done;
         String error;     // null: playing
+        // What the attempt has opened, so that a try given up on can be closed by whoever gave up.
+        volatile Player p;
+        volatile InputStream in;
+        volatile HttpConnection hc;
     }
 
     private void open(Track track, int gen)
@@ -143,7 +157,7 @@ public final class Playback implements PlayerListener
             {
                 public void run()
                 {
-                    String e = attempt(tr, g, id, w);
+                    String e = attempt(tr, g, id, w, out);
                     synchronized (out) { out.error = e; out.done = true; out.notifyAll(); }
                 }
             }).start();
@@ -164,6 +178,11 @@ public final class Playback implements PlayerListener
                 if (gen != generation) { return; }
                 if (!out.done) { attemptSeq++; release(); }   // a late finish of this try must close itself
             }
+            if (!out.done)
+            {
+                closePlayer(out.p, this);
+                closeQuietly(out.in, out.hc);
+            }
             last = last + (last.length() > 0 ? "; " : "") + name + ": " + (out.done ? out.error : "no answer in " + (WAY_TIMEOUT / 1000) + " s");
         }
         synchronized (this)
@@ -176,7 +195,7 @@ public final class Playback implements PlayerListener
     }
 
     /** One way of playing the song; null when it is playing, else why not. */
-    private String attempt(Track track, int gen, int id, int way)
+    private String attempt(Track track, int gen, int id, int way, Outcome out)
     {
         Player p = null;
         InputStream in = null;
@@ -199,6 +218,7 @@ public final class Playback implements PlayerListener
                 else
                 {
                     hc = (HttpConnection) Connector.open(api.streamUrl(track));
+                    out.hc = hc;
                     hc.setRequestProperty("User-Agent", rt.net.Http.USER_AGENT);
                     raw = hc.openInputStream();
                 }
@@ -208,14 +228,16 @@ public final class Playback implements PlayerListener
                     in = shape;
                 }
                 else { in = raw; }
+                out.in = in;
                 p = Manager.createPlayer(in, "audio/mpeg");
             }
+            out.p = p;
             p.addPlayerListener(this);
             try { p.realize(); } catch (Throwable ignored) { }
             applyVolume(p);
             synchronized (this)
             {
-                if (gen != generation || id != attemptSeq) { p.close(); closeQuietly(in, hc); return "abandoned"; }
+                if (gen != generation || id != attemptSeq) { closePlayer(p, this); closeQuietly(in, hc); return "abandoned"; }
                 player = p;
                 stream = in;
                 connection = hc;
@@ -239,7 +261,7 @@ public final class Playback implements PlayerListener
             {
                 if (player == p && p != null) { release(); }
             }
-            if (p != null) { try { p.close(); } catch (Throwable ignored) { } }
+            closePlayer(p, this);
             closeQuietly(in, hc);
             return describe(t);
         }
@@ -334,7 +356,11 @@ public final class Playback implements PlayerListener
         boolean own;
         synchronized (this) { p = player; own = filtered; }
         if (p == null) { return; }
-        if (own) { playIndex(index()); return; }   // a reshaped stream can only restart
+        if (own)   // a reshaped stream cannot be jumped into, only restarted
+        {
+            if (ms <= 0) { playIndex(index()); }
+            return;
+        }
         try { p.setMediaTime(Math.max(0, ms) * 1000L); }
         catch (Throwable ignored) { }
     }
@@ -358,6 +384,16 @@ public final class Playback implements PlayerListener
         catch (Throwable ignored) { }
     }
 
+    /** Stop, deallocate, close: S60 keeps the decoder and its buffer until all three are done. */
+    private static void closePlayer(Player p, PlayerListener l)
+    {
+        if (p == null) { return; }
+        try { if (l != null) { p.removePlayerListener(l); } } catch (Throwable ignored) { }
+        try { p.stop(); } catch (Throwable ignored) { }
+        try { p.deallocate(); } catch (Throwable ignored) { }
+        try { p.close(); } catch (Throwable ignored) { }
+    }
+
     private void release()
     {
         Player p = player;
@@ -371,7 +407,7 @@ public final class Playback implements PlayerListener
         notice = "";
         if (p != null)
         {
-            try { p.removePlayerListener(this); p.close(); } catch (Throwable ignored) { }
+            closePlayer(p, this);
         }
         closeQuietly(in, hc);
     }
@@ -382,7 +418,18 @@ public final class Playback implements PlayerListener
         {
             boolean mine;
             synchronized (this) { mine = p == player; }
-            if (mine) { synchronized (this) { finished = true; } next(prefs.repeat); }
+            if (!mine) { return; }
+            long played;
+            synchronized (this) { played = System.currentTimeMillis() - clockStart; }
+            if (played < 3000 && !Track.isSample(((Track) queue.elementAt(index)).id))
+            {
+                // A stream that ends the moment it starts is broken; moving on would loop on it forever.
+                synchronized (this) { state = FAILED; error = "The stream ended right after starting"; }
+                changed();
+                return;
+            }
+            synchronized (this) { finished = true; }
+            next(prefs.repeat);
         }
         else if (PlayerListener.ERROR.equals(event))
         {

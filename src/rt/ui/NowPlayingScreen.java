@@ -20,6 +20,7 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
     private final ResyTube app;
     private Thumbs covers;
     private boolean shown;
+    private int tick;   // a new repaint thread replaces the old one; the old one sees its number is stale and ends
     private long volumeShownAt;
     // What the d-pad is on: the progress bar (left/right seek) or one of the buttons.
     private static final int BAR = 0, VOL = 5, PREV = 1, PLAY = 2, NEXT = 3, STAR = 4;
@@ -37,12 +38,13 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
     protected void showNotify()
     {
         shown = true;
+        final int mine = ++tick;
         app.playback.setListener(this);
         new Thread(new Runnable()
         {
             public void run()
             {
-                while (shown)
+                while (shown && mine == tick)
                 {
                     try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
                     repaint();

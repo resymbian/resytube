@@ -24,7 +24,7 @@ import rt.ui.SettingsScreen;
 /** The MIDlet: owns the services and the stack of screens. */
 public final class ResyTube extends MIDlet
 {
-    public static final String VERSION = "0.3.0";
+    public static final String VERSION = "0.3.1";
 
     public final Prefs prefs = new Prefs();
     public final Favorites favorites = new Favorites();
