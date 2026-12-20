@@ -11,8 +11,8 @@ import rt.store.Prefs;
 
 /**
  * The player. OK is play / pause (and play again once a song is over); the big button shows what OK will do.
- * Left / Right change song when there is a list behind it (favorites), otherwise they jump 10 seconds.
- * Up / Down are volume, 0 marks the song as a favorite.
+ * The d-pad only moves between the progress bar and the buttons; OK presses the one it is on. Left / Right
+ * seek 10 seconds only while the progress bar is selected. Volume is the phone's side keys, 0 marks a favorite.
  */
 public final class NowPlayingScreen extends Screen implements Playback.Listener, Thumbs.Listener
 {
@@ -20,6 +20,10 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
     private Thumbs covers;
     private boolean shown;
     private long volumeShownAt;
+    // What the d-pad is on: the progress bar (left/right seek) or one of the buttons.
+    private static final int BAR = 0, PREV = 1, PLAY = 2, NEXT = 3, STAR = 4;
+    private int focus = PLAY;
+    private int unknownKey;   // shown for a moment so the phone's volume key codes can be learnt
 
     public NowPlayingScreen(ResyTube app)
     {
@@ -101,6 +105,11 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
         long pos = pb.position();
         long total = t.seconds() * 1000L;
         int barW = width - 24;
+        if (focus == BAR)
+        {
+            g.setColor(Theme.ACCENT);
+            g.drawRect(8, y - 5, barW + 7, 13);
+        }
         g.setColor(Theme.LINE);
         g.fillRect(12, y, barW, 3);
         if (total > 0 && state != Playback.LOADING)
@@ -131,6 +140,11 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
         int icon = btn / 2;
         if (active) { Icons.pause(g, cx - icon / 2, cy + (btn - icon) / 2, icon); }
         else { Icons.play(g, cx - icon / 2 + 1, cy + (btn - icon) / 2, icon); }
+        g.setColor(Theme.TEXT);
+        if (focus == PLAY) { g.drawArc(cx - btn / 2 - 3, cy - 3, btn + 6, btn + 6, 0, 360); }
+        if (focus == PREV) { g.drawRect(cx - btn / 2 - 16 - small - 4, cy + (btn - small) / 2 - 4, small + 8, small + 8); }
+        if (focus == NEXT) { g.drawRect(cx + btn / 2 + 12, cy + (btn - small) / 2 - 4, small + 8, small + 8); }
+        if (focus == STAR) { g.drawRect(width - 26 - 14, cy + btn / 2 - 14, 28, 28); }
         g.setColor(hasList() ? Theme.TEXT : Theme.LINE);
         Icons.previous(g, cx - btn / 2 - 16 - small, cy + (btn - small) / 2, small);
         Icons.next(g, cx + btn / 2 + 16, cy + (btn - small) / 2, small);
@@ -145,6 +159,7 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
             g.fillRect(12, vy, vw, 4);
             g.setColor(Theme.TEXT);
             g.fillRect(12, vy, vw * app.prefs.volume / 100, 4);
+            if (unknownKey != 0) { g.setFont(Theme.SMALL); g.drawString("key " + unknownKey, width - 12, vy - Theme.SMALL.getHeight() - 2, Graphics.TOP | Graphics.RIGHT); }
         }
     }
 
@@ -177,20 +192,37 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
         else if (state != Playback.LOADING) { pb.playIndex(Math.max(0, pb.index())); }   // play again after the end or a failure
     }
 
+    private void press()
+    {
+        Playback pb = app.playback;
+        Track t = pb.current();
+        if (focus == PREV) { if (hasList()) { pb.previous(); } }
+        else if (focus == NEXT) { if (hasList()) { pb.next(app.prefs.repeat); } }
+        else if (focus == STAR) { if (t != null) { app.favorites.toggle(t); } }
+        else { playPause(); }
+    }
+
     protected void onAction(int action, int keyCode)
     {
         Playback pb = app.playback;
-        if (action == FIRE) { playPause(); }
-        else if (action == LEFT)
+        if (action == FIRE) { press(); }
+        else if (action == UP) { focus = BAR; }
+        else if (action == DOWN) { if (focus == BAR) { focus = PLAY; } }
+        else if (focus == BAR)
         {
-            if (hasList()) { pb.previous(); } else { pb.seek(pb.position() - 10000); }
+            pb.seek(pb.position() + (action == LEFT ? -10000 : 10000));
         }
-        else if (action == RIGHT)
-        {
-            if (hasList()) { pb.next(app.prefs.repeat); } else { pb.seek(pb.position() + 10000); }
-        }
-        else if (action == UP) { volume(10); }
-        else if (action == DOWN) { volume(-10); }
+        else if (action == LEFT) { focus = focus == PLAY ? PREV : focus == NEXT ? PLAY : focus == STAR ? NEXT : PREV; }
+        else if (action == RIGHT) { focus = focus == PREV ? PLAY : focus == PLAY ? NEXT : STAR; }
+        repaint();
+    }
+
+    /** Side volume keys, for phones that hand them to the program (codes vary by model). */
+    protected void onOther(int keyCode)
+    {
+        if (keyCode == -36 || keyCode == -13 || keyCode == 0x1000 + 1) { volume(10); }
+        else if (keyCode == -37 || keyCode == -14 || keyCode == 0x1000 + 2) { volume(-10); }
+        else { unknownKey = keyCode; volumeShownAt = System.currentTimeMillis(); }
         repaint();
     }
 

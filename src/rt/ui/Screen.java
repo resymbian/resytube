@@ -47,6 +47,9 @@ public abstract class Screen extends Canvas
 
     protected void onDigit(int digit) { }
 
+    /** Any other key (the side volume keys, if the phone passes them on). */
+    protected void onOther(int keyCode) { }
+
     /** The phone's C (clear) key. */
     protected void onClear() { }
 
@@ -157,7 +160,7 @@ public abstract class Screen extends Canvas
         if (keyCode == KEY_RIGHT_SOFT) { onRight(); return; }
         if (keyCode >= KEY_NUM0 && keyCode <= KEY_NUM9) { onDigit(keyCode - KEY_NUM0); return; }
         int action = keyCode == KEY_ENTER ? FIRE : getGameAction(keyCode);
-        if (action != 0) { onAction(action, keyCode); }
+        if (action != 0) { onAction(action, keyCode); } else { onOther(keyCode); }
     }
 
     protected final void pointerPressed(int x, int y) { }
