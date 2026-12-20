@@ -43,6 +43,12 @@ public final class S60Tube
     /** The MP3 stream of a track: plain HTTP, 128 kbit/s, seekable by range. */
     public String streamUrl(Track track) { return server + "/audioplayback?v=" + track.id; }
 
+    /**
+     * The same stream with a file extension on the end: some phones decide what a player address is by its
+     * last characters and refuse one without ".mp3" ("Could not create player"). The server ignores the extra part.
+     */
+    public String playUrl(Track track) { return streamUrl(track) + "&f=.mp3"; }
+
     /** Small cover for lists (120x90) over plain HTTP. */
     public static String thumbUrl(String id) { return "http://img.youtube.com/vi/" + id + "/default.jpg"; }
 

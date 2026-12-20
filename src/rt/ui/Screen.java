@@ -47,6 +47,9 @@ public abstract class Screen extends Canvas
 
     protected void onDigit(int digit) { }
 
+    /** The phone's C (clear) key. */
+    protected void onClear() { }
+
     // ------------------------------------------------------------------ menu
 
     protected void openMenu(String[] items)
@@ -149,6 +152,7 @@ public abstract class Screen extends Canvas
             repaint();
             return;
         }
+        if (keyCode == -8) { onClear(); return; }
         if (keyCode == KEY_LEFT_SOFT) { onLeft(); return; }
         if (keyCode == KEY_RIGHT_SOFT) { onRight(); return; }
         if (keyCode >= KEY_NUM0 && keyCode <= KEY_NUM9) { onDigit(keyCode - KEY_NUM0); return; }

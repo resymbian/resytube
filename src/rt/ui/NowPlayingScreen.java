@@ -1,5 +1,6 @@
 package rt.ui;
 
+import javax.microedition.lcdui.Font;
 import javax.microedition.lcdui.Graphics;
 import javax.microedition.lcdui.Image;
 
@@ -8,7 +9,11 @@ import rt.media.Playback;
 import rt.model.Track;
 import rt.store.Prefs;
 
-/** The player: cover, title, progress and the few keys that matter. */
+/**
+ * The player. OK is play / pause (and play again once a song is over); the big button shows what OK will do.
+ * Left / Right change song when there is a list behind it (favorites), otherwise they jump 10 seconds.
+ * Up / Down are volume, 0 marks the song as a favorite.
+ */
 public final class NowPlayingScreen extends Screen implements Playback.Listener, Thumbs.Listener
 {
     private final ResyTube app;
@@ -43,6 +48,8 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
 
     protected void hideNotify() { shown = false; }
 
+    private boolean hasList() { return app.playback.size() > 1; }
+
     protected void paintBody(Graphics g, int top, int bottom)
     {
         Playback pb = app.playback;
@@ -54,18 +61,32 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
             g.drawString("Nothing playing", width / 2, top + 30, Graphics.TOP | Graphics.HCENTER);
             return;
         }
+        int state = pb.state();
+        int btn = Math.min(46, (bottom - top) / 6);
+        int controlsY = bottom - btn - 8;
         int y = top + 8;
-        int coverW = width - 24;
-        int coverH = coverW * 9 / 16;
-        // A short screen gives the cover up before it squeezes the controls.
-        boolean cover = app.prefs.covers && bottom - top > 250;
-        if (cover)
+
+        // Cover (as large as the room allows), or the reason nothing plays.
+        int textH = Theme.TITLE.getHeight() * 2 + Theme.SMALL.getHeight() * 2 + 40;   // title, channel, bar, times
+        int avail = controlsY - top - 16 - textH;
+        int coverH = Math.min((width - 24) * 9 / 16, avail);
+        int coverW = coverH * 16 / 9;
+        if (state == Playback.FAILED)
+        {
+            g.setFont(Theme.SMALL);
+            g.setColor(Theme.ERROR);
+            int lines = Math.max(3, Math.min(8, (controlsY - top - textH) / Theme.SMALL.getHeight()));
+            wrapped(g, pb.error(), Theme.SMALL, 12, y, width - 24, lines);
+            y += lines * Theme.SMALL.getHeight() + 6;
+        }
+        else if (coverH >= 50 && app.prefs.covers)
         {
             if (covers == null) { covers = new Thumbs(this, coverW, true); }
             Image pic = covers.get(t.id);
+            int cx0 = (width - coverW) / 2;
             g.setColor(Theme.SURFACE);
-            g.fillRect(12, y, coverW, coverH);
-            if (pic != null) { g.drawImage(pic, 12, y, Graphics.TOP | Graphics.LEFT); }
+            g.fillRect(cx0, y, coverW, coverH);
+            if (pic != null) { g.drawImage(pic, cx0, y, Graphics.TOP | Graphics.LEFT); }
             y += coverH + 10;
         }
         g.setFont(Theme.TITLE);
@@ -74,57 +95,52 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
         g.setFont(Theme.SMALL);
         g.setColor(Theme.MUTED);
         g.drawString(Theme.fit(t.channel, Theme.SMALL, width - 24), 12, y + 2, Graphics.TOP | Graphics.LEFT);
-        y += Theme.SMALL.getHeight() + 12;
+        y += Theme.SMALL.getHeight() + 10;
 
+        // Progress.
         long pos = pb.position();
         long total = t.seconds() * 1000L;
         int barW = width - 24;
         g.setColor(Theme.LINE);
         g.fillRect(12, y, barW, 3);
-        if (total > 0)
+        if (total > 0 && state != Playback.LOADING)
         {
             g.setColor(Theme.ACCENT);
             g.fillRect(12, y, (int) Math.min(barW, barW * pos / total), 3);
         }
-        y += 8;
+        y += 7;
         g.setFont(Theme.SMALL);
         g.setColor(Theme.MUTED);
-        g.drawString(Theme.clock(pos), 12, y, Graphics.TOP | Graphics.LEFT);
+        g.drawString(state == Playback.LOADING ? "0:00" : Theme.clock(pos), 12, y, Graphics.TOP | Graphics.LEFT);
         g.drawString(t.duration, width - 12, y, Graphics.TOP | Graphics.RIGHT);
+        String status = "";
+        if (state == Playback.LOADING) { status = pb.shapedKb() > 0 ? "Loading " + pb.shapedKb() + " kB" : "Loading..."; }
+        else if (state == Playback.PAUSED) { status = "Paused"; }
+        else if (state == Playback.PLAYING && pb.filtered()) { status = "Speaker sound"; }
+        else if (state != Playback.PLAYING && pb.finished()) { status = "Finished"; }
+        g.drawString(status, width / 2, y, Graphics.TOP | Graphics.HCENTER);
 
-        String status;
-        int color = Theme.MUTED;
-        switch (pb.state())
-        {
-            case Playback.LOADING: status = pb.shapedKb() > 0 ? "Loading... " + pb.shapedKb() + " kB" : "Loading..."; break;
-            case Playback.PLAYING: status = pb.filtered() ? "Playing - speaker sound (" + pb.shapedKb() + " kB)" : "Playing"; break;
-            case Playback.PAUSED: status = "Paused"; break;
-            case Playback.FAILED: status = pb.error(); color = Theme.ERROR; break;
-            default: status = pb.finished() ? "Finished" : ""; break;
-        }
-        String remark = pb.state() == Playback.FAILED ? "" : pb.notice();
-        if (pb.state() == Playback.FAILED)
-        {
-            g.setFont(Theme.SMALL);
-            g.setColor(Theme.ERROR);
-            wrapped(g, status, Theme.SMALL, 12, bottom - Theme.SMALL.getHeight() * 4 - 4, width - 24, 4);
-            status = "";
-        }
-        else if (remark.length() > 0)
-        {
-            g.setFont(Theme.SMALL);
-            g.setColor(Theme.ERROR);
-            wrapped(g, remark, Theme.SMALL, 12, bottom - Theme.SMALL.getHeight() * 3 - Theme.BODY.getHeight() - 8, width - 24, 3);
-        }
-        y = bottom - Theme.BODY.getHeight() - 8;
-        g.setFont(Theme.BODY);
-        g.setColor(color);
-        g.drawString(Theme.fit(status, Theme.BODY, width - 24), width / 2, y, Graphics.TOP | Graphics.HCENTER);
+        // Controls: previous, play/pause, next; the star on the right.
+        int cy = controlsY;
+        int cx = width / 2;
+        int small = btn * 2 / 3;
+        boolean active = state == Playback.PLAYING || state == Playback.LOADING;
+        g.setColor(Theme.ACCENT);
+        g.fillArc(cx - btn / 2, cy, btn, btn, 0, 360);
+        g.setColor(Theme.ON_ACCENT);
+        int icon = btn / 2;
+        if (active) { Icons.pause(g, cx - icon / 2, cy + (btn - icon) / 2, icon); }
+        else { Icons.play(g, cx - icon / 2 + 1, cy + (btn - icon) / 2, icon); }
+        g.setColor(hasList() ? Theme.TEXT : Theme.LINE);
+        Icons.previous(g, cx - btn / 2 - 16 - small, cy + (btn - small) / 2, small);
+        Icons.next(g, cx + btn / 2 + 16, cy + (btn - small) / 2, small);
+        g.setColor(app.favorites.has(t.id) ? Theme.ACCENT : Theme.MUTED);
+        Icons.star(g, width - 26, cy + btn / 2, 10, app.favorites.has(t.id));
 
         if (System.currentTimeMillis() - volumeShownAt < 1500)
         {
             int vw = width - 24;
-            int vy = y - 10;
+            int vy = controlsY - 8;
             g.setColor(Theme.LINE);
             g.fillRect(12, vy, vw, 4);
             g.setColor(Theme.TEXT);
@@ -132,16 +148,13 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
         }
     }
 
-    private static int wrapped(Graphics g, String text, javax.microedition.lcdui.Font f, int x, int y, int w, int lines)
+    private static int wrapped(Graphics g, String text, Font f, int x, int y, int w, int lines)
     {
         int start = 0;
         for (int line = 0; line < lines && start < text.length(); line++)
         {
             int end = text.length();
-            while (end > start + 1 && f.substringWidth(text, start, end - start) > w)
-            {
-                end--;
-            }
+            while (end > start + 1 && f.substringWidth(text, start, end - start) > w) { end--; }
             if (end < text.length())
             {
                 int space = text.lastIndexOf(' ', end);
@@ -156,11 +169,26 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
         return y;
     }
 
+    private void playPause()
+    {
+        Playback pb = app.playback;
+        int state = pb.state();
+        if (state == Playback.PLAYING || state == Playback.PAUSED) { pb.toggle(); }
+        else if (state != Playback.LOADING) { pb.playIndex(Math.max(0, pb.index())); }   // play again after the end or a failure
+    }
+
     protected void onAction(int action, int keyCode)
     {
-        if (action == FIRE) { app.playback.toggle(); }
-        else if (action == LEFT) { app.playback.previous(); }
-        else if (action == RIGHT) { app.playback.next(app.prefs.repeat); }
+        Playback pb = app.playback;
+        if (action == FIRE) { playPause(); }
+        else if (action == LEFT)
+        {
+            if (hasList()) { pb.previous(); } else { pb.seek(pb.position() - 10000); }
+        }
+        else if (action == RIGHT)
+        {
+            if (hasList()) { pb.next(app.prefs.repeat); } else { pb.seek(pb.position() + 10000); }
+        }
         else if (action == UP) { volume(10); }
         else if (action == DOWN) { volume(-10); }
         repaint();
@@ -168,7 +196,9 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
 
     protected void onDigit(int digit)
     {
-        if (digit == 5) { app.playback.toggle(); repaint(); }
+        if (digit == 5) { playPause(); }
+        else if (digit == 0 && app.playback.current() != null) { app.favorites.toggle(app.playback.current()); }
+        repaint();
     }
 
     private void volume(int delta)
@@ -181,23 +211,28 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
 
     protected void onRight()
     {
+        Track t = app.playback.current();
         openMenu(new String[] {
+            t != null && app.favorites.has(t.id) ? "Remove from favorites" : "Add to favorites",
             app.prefs.sound == Prefs.SOUND_SPEAKER ? "Sound: Speaker" : "Sound: Original",
-            app.prefs.repeat ? "Repeat: On" : "Repeat: Off",
-            "Queue",
+            app.prefs.repeat ? "Repeat list: On" : "Repeat list: Off",
+            "Favorites",
             "Stop" });
     }
 
     protected void onMenu(int item)
     {
-        if (item == 0)
+        Track t = app.playback.current();
+        if (item == 0 && t != null) { app.favorites.toggle(t); }
+        else if (item == 1)
         {
             app.prefs.sound = app.prefs.sound == Prefs.SOUND_SPEAKER ? Prefs.SOUND_ORIGINAL : Prefs.SOUND_SPEAKER;
             app.prefs.save();
+            if (t != null && app.playback.state() != Playback.IDLE) { app.playback.playIndex(app.playback.index()); }
         }
-        else if (item == 1) { app.prefs.repeat = !app.prefs.repeat; app.prefs.save(); }
-        else if (item == 2) { app.openQueue(); }
-        else { app.playback.stop(); app.back(); }
+        else if (item == 2) { app.prefs.repeat = !app.prefs.repeat; app.prefs.save(); }
+        else if (item == 3) { app.openFavorites(); }
+        else if (item == 4) { app.playback.stop(); app.back(); }
         repaint();
     }
 

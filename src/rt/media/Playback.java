@@ -87,8 +87,6 @@ public final class Playback implements PlayerListener
         playIndex(start);
     }
 
-    public synchronized void enqueue(Track t) { queue.addElement(t); }
-
     public void playIndex(int i)
     {
         final int gen;
@@ -111,100 +109,140 @@ public final class Playback implements PlayerListener
         }).start();
     }
 
+    private static final int WAY_SPEAKER = 0;
+    private static final int WAY_URL = 1;
+    private static final int WAY_STREAM = 2;
+
+    /**
+     * Tries the ways of playing a song in turn: the reshaped stream (speaker sound), the phone's own
+     * player on the address, and our own HTTP stream. No prefetch: on S60 it can fail where start()
+     * works, and start() does the same work.
+     */
+    private static final long WAY_TIMEOUT = 60000L;
+    private int attemptSeq;
+
+    private static final class Outcome
+    {
+        boolean done;
+        String error;     // null: playing
+    }
+
     private void open(Track track, int gen)
+    {
+        String last = "";
+        int first = prefs.sound == Prefs.SOUND_SPEAKER ? WAY_SPEAKER : WAY_URL;
+        for (int way = first; way <= WAY_STREAM; way++)
+        {
+            final Track tr = track;
+            final int g = gen;
+            final int w = way;
+            final Outcome out = new Outcome();
+            final int id;
+            synchronized (this) { if (gen != generation) { return; } id = ++attemptSeq; }
+            new Thread(new Runnable()
+            {
+                public void run()
+                {
+                    String e = attempt(tr, g, id, w);
+                    synchronized (out) { out.error = e; out.done = true; out.notifyAll(); }
+                }
+            }).start();
+            long until = System.currentTimeMillis() + WAY_TIMEOUT;
+            synchronized (out)
+            {
+                while (!out.done)
+                {
+                    long left = until - System.currentTimeMillis();
+                    if (left <= 0) { break; }
+                    try { out.wait(left); } catch (InterruptedException e) { return; }
+                }
+            }
+            String name = way == WAY_SPEAKER ? "speaker" : way == WAY_URL ? "direct" : "stream";
+            if (out.done && out.error == null) { return; }
+            synchronized (this)
+            {
+                if (gen != generation) { return; }
+                if (!out.done) { attemptSeq++; release(); }   // a late finish of this try must close itself
+            }
+            last = last + (last.length() > 0 ? "; " : "") + name + ": " + (out.done ? out.error : "no answer in " + (WAY_TIMEOUT / 1000) + " s");
+        }
+        synchronized (this)
+        {
+            if (gen != generation) { return; }
+            state = FAILED;
+            error = "Cannot play - " + last;
+        }
+        changed();
+    }
+
+    /** One way of playing the song; null when it is playing, else why not. */
+    private String attempt(Track track, int gen, int id, int way)
     {
         Player p = null;
         InputStream in = null;
         HttpConnection hc = null;
-        boolean shaped = false;
-        String remark = "";
+        Mp3Filter shape = null;
         try
         {
-            if (prefs.sound == Prefs.SOUND_SPEAKER)
+            if (way == WAY_URL && !Track.isSample(track.id))
             {
-                try
-                {
-                    InputStream raw;
-                    if (Track.isSample(track.id))
-                    {
-                        raw = getClass().getResourceAsStream("/selftest.mp3");
-                        if (raw == null) { throw new IOException("no sample"); }
-                    }
-                    else
-                    {
-                        hc = (HttpConnection) Connector.open(api.streamUrl(track));
-                        hc.setRequestProperty("User-Agent", rt.net.Http.USER_AGENT);
-                        raw = hc.openInputStream();
-                    }
-                    Mp3Filter shape = new Mp3Filter(raw, Mp3Voicing.speaker());
-                    shaper = shape;
-                    in = shape;
-                    p = Manager.createPlayer(in, "audio/mpeg");
-                    p.addPlayerListener(this);
-                    p.realize();
-                    p.prefetch();
-                    shaped = true;
-                }
-                catch (Throwable t)
-                {
-                    // This phone would not take the reshaped stream: play the song as it is.
-                    if (p != null) { try { p.close(); } catch (Throwable ignored) { } p = null; }
-                    closeQuietly(in, hc);
-                    in = null;
-                    hc = null;
-                    remark = "Speaker sound failed: " + describe(t) + ". Playing original.";
-                }
+                p = Manager.createPlayer(api.playUrl(track));
             }
-            if (p == null)
+            else
             {
+                InputStream raw;
                 if (Track.isSample(track.id))
                 {
-                    in = getClass().getResourceAsStream("/selftest.mp3");
-                    p = Manager.createPlayer(in, "audio/mpeg");
+                    raw = getClass().getResourceAsStream("/selftest.mp3");
+                    if (raw == null) { throw new IOException("no sample"); }
                 }
-                else { p = Manager.createPlayer(api.streamUrl(track)); }
-                p.addPlayerListener(this);
-                p.realize();
-                p.prefetch();
+                else
+                {
+                    hc = (HttpConnection) Connector.open(api.streamUrl(track));
+                    hc.setRequestProperty("User-Agent", rt.net.Http.USER_AGENT);
+                    raw = hc.openInputStream();
+                }
+                if (way == WAY_SPEAKER)
+                {
+                    shape = new Mp3Filter(raw, Mp3Voicing.speaker());
+                    in = shape;
+                }
+                else { in = raw; }
+                p = Manager.createPlayer(in, "audio/mpeg");
             }
+            p.addPlayerListener(this);
+            try { p.realize(); } catch (Throwable ignored) { }
             applyVolume(p);
             synchronized (this)
             {
-                if (gen != generation)
-                {
-                    p.close();
-                    closeQuietly(in, hc);
-                    return;
-                }
+                if (gen != generation || id != attemptSeq) { p.close(); closeQuietly(in, hc); return "abandoned"; }
                 player = p;
                 stream = in;
                 connection = hc;
-                filtered = shaped;
-                notice = remark;
+                shaper = shape;
+                filtered = shape != null;
             }
             p.start();
             synchronized (this)
             {
-                if (gen == generation)
-                {
-                    state = PLAYING;
-                    clockStart = System.currentTimeMillis();
-                    clockHeld = -1;
-                }
+                if (gen != generation || id != attemptSeq) { return "abandoned"; }
+                state = PLAYING;
+                clockStart = System.currentTimeMillis();
+                clockHeld = -1;
             }
+            changed();
+            return null;
         }
         catch (Throwable t)
         {
-            if (p != null) { try { p.close(); } catch (Throwable ignored) { } }
-            closeQuietly(in, hc);
             synchronized (this)
             {
-                if (gen != generation) { return; }
-                state = FAILED;
-                error = (remark.length() > 0 ? remark + " " : "") + describe(t);
+                if (player == p && p != null) { release(); }
             }
+            if (p != null) { try { p.close(); } catch (Throwable ignored) { } }
+            closeQuietly(in, hc);
+            return describe(t);
         }
-        changed();
     }
 
     private static void closeQuietly(InputStream in, HttpConnection hc)

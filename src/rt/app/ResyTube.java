@@ -12,10 +12,11 @@ import javax.microedition.midlet.MIDlet;
 
 import rt.media.Playback;
 import rt.net.S60Tube;
+import rt.store.Favorites;
 import rt.store.Prefs;
 import rt.ui.HomeScreen;
 import rt.ui.NowPlayingScreen;
-import rt.ui.QueueScreen;
+import rt.ui.FavoritesScreen;
 import rt.ui.ResultsScreen;
 import rt.ui.Screen;
 import rt.ui.SettingsScreen;
@@ -23,9 +24,10 @@ import rt.ui.SettingsScreen;
 /** The MIDlet: owns the services and the stack of screens. */
 public final class ResyTube extends MIDlet
 {
-    public static final String VERSION = "0.1.1";
+    public static final String VERSION = "0.2.0";
 
     public final Prefs prefs = new Prefs();
+    public final Favorites favorites = new Favorites();
     public S60Tube api;
     public Playback playback;
     private Display display;
@@ -38,6 +40,7 @@ public final class ResyTube extends MIDlet
         if (display != null) { return; }
         display = Display.getDisplay(this);
         prefs.load();
+        favorites.load();
         api = new S60Tube(prefs.server);
         playback = new Playback(api, prefs);
         show(new HomeScreen(this));
@@ -94,7 +97,16 @@ public final class ResyTube extends MIDlet
         openNowPlaying();
     }
 
-    public void openQueue() { push(new QueueScreen(this)); }
+    public void openFavorites() { push(new FavoritesScreen(this)); }
+
+    /** Plays one song on its own, from a search result. */
+    public void playOne(rt.model.Track t)
+    {
+        Vector one = new Vector();
+        one.addElement(t);
+        playback.playList(one, 0);
+        openNowPlaying();
+    }
 
     public void openSettings() { push(new SettingsScreen(this)); }
 

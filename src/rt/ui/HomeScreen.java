@@ -11,7 +11,7 @@ public final class HomeScreen extends ListScreen implements Playback.Listener
     private static final int SEARCH = 0;
     private static final int RECENT = 1;
     private static final int PLAYING = 2;
-    private static final int QUEUE = 3;
+    private static final int FAVORITES = 3;
     private static final int SETTINGS = 4;
     private static final int SAMPLE = 5;
 
@@ -32,7 +32,7 @@ public final class HomeScreen extends ListScreen implements Playback.Listener
     private void rebuild()
     {
         int recent = app.prefs.recent.size();
-        boolean playing = app.playback.current() != null;
+        boolean playing = app.playback.current() != null && app.playback.state() != rt.media.Playback.IDLE;
         boolean sample = getClass().getResourceAsStream("/selftest.mp3") != null;
         int n = 1 + recent + (playing ? 1 : 0) + 2 + (sample ? 1 : 0);
         kind = new int[n];
@@ -40,8 +40,8 @@ public final class HomeScreen extends ListScreen implements Playback.Listener
         int k = 0;
         kind[k] = SEARCH; label[k++] = "Search music";
         if (playing) { kind[k] = PLAYING; label[k++] = "Now playing"; }
+        kind[k] = FAVORITES; label[k++] = "Favorites";
         for (int i = 0; i < recent; i++) { kind[k] = RECENT; label[k++] = (String) app.prefs.recent.elementAt(i); }
-        kind[k] = QUEUE; label[k++] = "Queue";
         kind[k] = SETTINGS; label[k++] = "Settings";
         if (sample) { kind[k] = SAMPLE; label[k++] = "Test song"; }
     }
@@ -63,7 +63,7 @@ public final class HomeScreen extends ListScreen implements Playback.Listener
         g.setColor(kind[i] == SEARCH ? Theme.ACCENT : (focused ? Theme.TEXT : Theme.TEXT));
         String text = label[i];
         if (kind[i] == PLAYING && app.playback.current() != null) { text = "Now playing: " + app.playback.current().title; }
-        if (kind[i] == QUEUE) { text = "Queue  (" + app.playback.size() + ")"; }
+        if (kind[i] == FAVORITES) { text = "Favorites  (" + app.favorites.size() + ")"; }
         g.drawString(Theme.fit(text, Theme.BODY, width - x - 12), x, y + 7, Graphics.TOP | Graphics.LEFT);
     }
 
@@ -74,7 +74,7 @@ public final class HomeScreen extends ListScreen implements Playback.Listener
             case SEARCH: search(); break;
             case RECENT: app.openSearch(label[i]); break;
             case PLAYING: app.openNowPlaying(); break;
-            case QUEUE: app.openQueue(); break;
+            case FAVORITES: app.openFavorites(); break;
             case SAMPLE: app.playSample(); break;
             default: app.openSettings(); break;
         }

@@ -35,7 +35,7 @@ public final class SettingsScreen extends ListScreen
         {
             case SOUND: return "Sound";
             case COVERS: return "Cover pictures";
-            case REPEAT: return "Repeat queue";
+            case REPEAT: return "Repeat list";
             case SERVER: return "Server";
             default: return "About";
         }

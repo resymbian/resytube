@@ -27,7 +27,7 @@ public final class ResultsScreen extends ListScreen implements Thumbs.Listener
         this.query = query;
         this.thumbs = new Thumbs(this, 40, false);
         left = "Back";
-        right = "More";
+        right = "Options";
         load(null);
     }
 
@@ -82,7 +82,7 @@ public final class ResultsScreen extends ListScreen implements Thumbs.Listener
     {
         Track t = (Track) tracks.elementAt(i);
         boolean playing = app.playback.current() != null && app.playback.current().id.equals(t.id);
-        TrackRows.paint(g, t, thumbs.get(t.id), y, focused, width, playing);
+        TrackRows.paint(g, t, thumbs.get(t.id), y, focused, width, playing, app.favorites.has(t.id));
     }
 
     protected void paintEmpty(Graphics g, int top, int bottom)
@@ -120,9 +120,8 @@ public final class ResultsScreen extends ListScreen implements Thumbs.Listener
 
     protected void onSelect(int i)
     {
-        // Playing from a result queues the rest of the list after it.
-        app.playback.playList(TrackRows.copy(tracks), i);
-        app.openNowPlaying();
+        // A result plays on its own; the list is not a playlist. Favorites are the playlist.
+        app.playOne((Track) tracks.elementAt(i));
     }
 
     protected void onLeft() { thumbs.clearQueue(); app.back(); }
@@ -130,18 +129,16 @@ public final class ResultsScreen extends ListScreen implements Thumbs.Listener
     protected void onRight()
     {
         if (tracks.isEmpty()) { return; }
-        openMenu(next != null && !loading
-                ? new String[] { "Add to queue", "More results", "Now playing" }
-                : new String[] { "Add to queue", "Now playing" });
+        Track t = (Track) tracks.elementAt(selected);
+        openMenu(new String[] { "Play", app.favorites.has(t.id) ? "Remove from favorites" : "Add to favorites", "Now playing" });
     }
 
     protected void onMenu(int item)
     {
-        if (item == 0 && selected < tracks.size())
-        {
-            app.playback.enqueue((Track) tracks.elementAt(selected));
-        }
-        else if (item == 1 && next != null && !loading) { load(next); }
+        if (selected >= tracks.size()) { return; }
+        Track t = (Track) tracks.elementAt(selected);
+        if (item == 0) { onSelect(selected); }
+        else if (item == 1) { app.favorites.toggle(t); repaint(); }
         else { app.openNowPlaying(); }
     }
 

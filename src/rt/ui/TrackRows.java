@@ -15,7 +15,7 @@ final class TrackRows
 
     private TrackRows() { }
 
-    static void paint(Graphics g, Track t, Image pic, int y, boolean focused, int width, boolean playing)
+    static void paint(Graphics g, Track t, Image pic, int y, boolean focused, int width, boolean playing, boolean favourite)
     {
         int picX = 12;
         int picY = y + (HEIGHT - PIC) / 2;
@@ -26,7 +26,12 @@ final class TrackRows
             g.fillRect(picX, picY, PIC, PIC);
         }
         int tx = picX + PIC + 10;
-        int tw = width - tx - 10;
+        int tw = width - tx - (favourite ? 26 : 10);
+        if (favourite)
+        {
+            g.setColor(Theme.ACCENT);
+            Icons.star(g, width - 18, y + HEIGHT / 2, 7, true);
+        }
         g.setFont(Theme.BODY);
         g.setColor(playing ? Theme.ACCENT : Theme.TEXT);
         g.drawString(Theme.fit(t.title, Theme.BODY, tw), tx, y + 6, Graphics.TOP | Graphics.LEFT);
