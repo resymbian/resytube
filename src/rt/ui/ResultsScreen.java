@@ -1,0 +1,145 @@
+package rt.ui;
+
+import java.util.Vector;
+
+import javax.microedition.lcdui.Graphics;
+
+import rt.app.ResyTube;
+import rt.model.Page;
+import rt.model.Track;
+
+/** Search results: a list of songs that loads its first page, and more on request. */
+public final class ResultsScreen extends ListScreen implements Thumbs.Listener
+{
+    private final ResyTube app;
+    private final String query;
+    private final Vector tracks = new Vector();
+    private final Thumbs thumbs;
+    private String next;
+    private boolean loading = true;
+    private String error = "";
+    private int spin;
+
+    public ResultsScreen(ResyTube app, String query)
+    {
+        super(query);
+        this.app = app;
+        this.query = query;
+        this.thumbs = new Thumbs(this, 40, false);
+        left = "Back";
+        right = "More";
+        load(null);
+    }
+
+    private void load(final String nextPath)
+    {
+        loading = true;
+        error = "";
+        repaint();
+        new Thread(new Runnable()
+        {
+            public void run()
+            {
+                try
+                {
+                    Page page = nextPath == null ? app.api.search(query) : app.api.more(nextPath);
+                    synchronized (tracks)
+                    {
+                        for (int i = 0; i < page.tracks.size(); i++) { tracks.addElement(page.tracks.elementAt(i)); }
+                    }
+                    next = page.next;
+                    if (tracks.isEmpty()) { error = "No songs found"; }
+                }
+                catch (Throwable t)
+                {
+                    error = t.getMessage() == null ? "Could not load" : t.getMessage();
+                }
+                loading = false;
+                repaint();
+            }
+        }).start();
+        new Thread(new Runnable()
+        {
+            public void run()
+            {
+                while (loading)
+                {
+                    try { Thread.sleep(300); } catch (InterruptedException e) { return; }
+                    spin++;
+                    repaint();
+                }
+            }
+        }).start();
+    }
+
+    protected int count() { return tracks.size(); }
+
+    protected int rowHeight() { return TrackRows.HEIGHT; }
+
+    protected void paintRow(Graphics g, int i, int y, boolean focused)
+    {
+        Track t = (Track) tracks.elementAt(i);
+        boolean playing = app.playback.current() != null && app.playback.current().id.equals(t.id);
+        TrackRows.paint(g, t, thumbs.get(t.id), y, focused, width, playing);
+    }
+
+    protected void paintEmpty(Graphics g, int top, int bottom)
+    {
+        String text = null;
+        int color = Theme.MUTED;
+        if (loading) { text = tracks.isEmpty() ? "Searching" + dots() : null; }
+        else if (error.length() > 0 && tracks.isEmpty()) { text = error; color = Theme.ERROR; }
+        if (text == null)
+        {
+            if (loading && !tracks.isEmpty())
+            {
+                g.setFont(Theme.SMALL);
+                g.setColor(Theme.MUTED);
+                g.drawString("Loading more" + dots(), width / 2, bottom - Theme.SMALL.getHeight() - 4,
+                        Graphics.TOP | Graphics.HCENTER);
+            }
+            return;
+        }
+        g.setFont(Theme.BODY);
+        g.setColor(color);
+        g.drawString(Theme.fit(text, Theme.BODY, width - 24), width / 2, top + 30, Graphics.TOP | Graphics.HCENTER);
+    }
+
+    private String dots() { return "...".substring(0, 1 + spin % 3); }
+
+    protected void onSelect(int i)
+    {
+        // Playing from a result queues the rest of the list after it.
+        app.playback.playList(TrackRows.copy(tracks), i);
+        app.openNowPlaying();
+    }
+
+    protected void onLeft() { thumbs.clearQueue(); app.back(); }
+
+    protected void onRight()
+    {
+        if (tracks.isEmpty()) { return; }
+        openMenu(next != null && !loading
+                ? new String[] { "Add to queue", "More results", "Now playing" }
+                : new String[] { "Add to queue", "Now playing" });
+    }
+
+    protected void onMenu(int item)
+    {
+        if (item == 0 && selected < tracks.size())
+        {
+            app.playback.enqueue((Track) tracks.elementAt(selected));
+        }
+        else if (item == 1 && next != null && !loading) { load(next); }
+        else { app.openNowPlaying(); }
+    }
+
+    protected void onAction(int action, int keyCode)
+    {
+        super.onAction(action, keyCode);
+        // Reaching the end pulls the next page in, so there is no row to hunt for.
+        if (action == DOWN && selected >= tracks.size() - 2 && next != null && !loading) { load(next); }
+    }
+
+    public void thumbReady() { repaint(); }
+}
