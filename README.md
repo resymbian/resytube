@@ -16,10 +16,11 @@ Download `ResyTube-<version>.jar` and `.jad` from [Releases](../../releases), co
 
 | Key | Does |
 |---|---|
-| Up / Down | move, or volume in the player |
-| Left / Right | previous / next song in the player |
-| OK | open, play / pause |
-| Right soft key | menu or main action |
+| D-pad | move; in the player it moves between the progress bar, volume and buttons |
+| Left / Right | seek on the progress bar, volume on the volume bar |
+| OK | open, play / pause, press the selected button |
+| 0 / C | favorite on / remove from favorites |
+| Soft keys | back / menu |
 
 ## Build
 
