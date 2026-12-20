@@ -17,9 +17,12 @@ public final class Mp3Voicing
     public final int[] shortCut;
     /** Gain added to every granule, in dB. */
     public final int gainDb;
+    /** How much of a granule's distance from the running average level is evened out, in sixteenths (0 = off). */
+    public final int leveling;
 
-    public Mp3Voicing(int[] longCut, int[] shortCut, int gainDb)
+    public Mp3Voicing(int[] longCut, int[] shortCut, int gainDb, int leveling)
     {
+        this.leveling = leveling;
         this.longCut = longCut;
         this.shortCut = shortCut;
         this.gainDb = gainDb;
@@ -28,6 +31,6 @@ public final class Mp3Voicing
     /** The built-in voicing for the Nokia's speaker. */
     public static Mp3Voicing speaker()
     {
-        return new Mp3Voicing(new int[] { 18, 12, 7, 4, 2 }, new int[] { 9, 3 }, 4);
+        return new Mp3Voicing(new int[] { 18, 12, 7, 4, 2 }, new int[] { 9, 3 }, 4, 8);
     }
 }

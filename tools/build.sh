@@ -5,7 +5,7 @@
 #
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="0.2.2"
+VERSION="0.3.0"
 [ "${1:-}" = "test" ] && VERSION="${RT_TEST_VERSION:-0.1.1}"
 NAME="ResyTube"
 MIDLET="rt.app.ResyTube"

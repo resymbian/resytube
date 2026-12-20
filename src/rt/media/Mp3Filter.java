@@ -11,7 +11,8 @@ import java.io.InputStream;
  * scalefactors of the lowest bands turns them down, and raising the global gain
  * lifts everything by the headroom that frees. The output frames do not use the
  * bit reservoir, so each one stands alone, and a frame gets whatever bit rate
- * it needs. Anything that is not MPEG-1 Layer III goes through untouched.
+ * it needs. A leveller moves each granule's gain towards the song's average. Anything that is not
+ * MPEG-1 Layer III goes through untouched. See docs/speaker-sound.md.
  */
 public final class Mp3Filter extends InputStream
 {
@@ -26,6 +27,11 @@ public final class Mp3Filter extends InputStream
     private final InputStream src;
     private final Mp3Voicing voicing;
     private final int gainSteps;
+
+    // Leveller: global_gain follows the loudness of the music (the encoder raises it as the signal gets louder),
+    // so its distance from a slow average says whether a granule is louder or quieter than the song's norm.
+    private int levelFast, levelSlow;
+    private boolean levelSeeded;
 
     private byte[] pending = new byte[4];
     private int pendingLen;
@@ -489,6 +495,18 @@ public final class Mp3Filter extends InputStream
         x.part2 = (int) (at - x.start);
     }
 
+    /** Gain steps to add to a granule on top of the fixed lift: quieter than usual gets more, louder gets less. */
+    private int levelAdjust(int gain)
+    {
+        if (voicing.leveling == 0) { return 0; }
+        int g = gain * 16;
+        if (!levelSeeded) { levelFast = g; levelSlow = g; levelSeeded = true; }
+        levelFast += (g - levelFast) / 4;
+        levelSlow += (g - levelSlow) / 256;
+        int adj = -(levelFast - levelSlow) * voicing.leveling / 256;
+        return Math.max(-1, Math.min(4, adj));
+    }
+
     private static int bitsFor(int v) { return v == 0 ? 0 : v <= 1 ? 1 : v <= 3 ? 2 : v <= 7 ? 3 : 4; }
 
     /** Writes one granule's side info and main data in their new form. */
@@ -546,14 +564,14 @@ public final class Mp3Filter extends InputStream
                 int rest = x.p23 - x.part2;
                 data.copy(res, resBase, x.start + x.part2, rest);
                 p23 = bits + rest;
-                gain = Math.min(255, x.gain + gainSteps);
+                gain = Math.max(0, Math.min(255, x.gain + gainSteps + levelAdjust(x.gain)));
             }
             else
             {
                 // Mixed blocks: keep every bit as it was.
                 data.copy(res, resBase, x.start, x.p23);
                 p23 = x.p23;
-                gain = Math.min(255, x.gain + gainSteps);
+                gain = Math.max(0, Math.min(255, x.gain + gainSteps + levelAdjust(x.gain)));
             }
         }
         side.put(p23, 12);

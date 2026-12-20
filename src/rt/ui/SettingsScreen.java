@@ -12,8 +12,9 @@ public final class SettingsScreen extends ListScreen
     private static final int SOUND = 0;
     private static final int COVERS = 1;
     private static final int REPEAT = 2;
-    private static final int SERVER = 3;
-    private static final int ABOUT = 4;
+    private static final int LOOK = 3;
+    private static final int SERVER = 4;
+    private static final int ABOUT = 5;
 
     private final ResyTube app;
 
@@ -25,7 +26,7 @@ public final class SettingsScreen extends ListScreen
         right = "Change";
     }
 
-    protected int count() { return 5; }
+    protected int count() { return 6; }
 
     protected int rowHeight() { return Theme.BODY.getHeight() + Theme.SMALL.getHeight() + 14; }
 
@@ -36,6 +37,7 @@ public final class SettingsScreen extends ListScreen
             case SOUND: return "Sound";
             case COVERS: return "Cover pictures";
             case REPEAT: return "Repeat list";
+            case LOOK: return "Appearance";
             case SERVER: return "Server";
             default: return "About";
         }
@@ -48,6 +50,7 @@ public final class SettingsScreen extends ListScreen
             case SOUND: return app.prefs.sound == Prefs.SOUND_SPEAKER ? "Speaker - made for small speakers" : "Original - as it comes";
             case COVERS: return app.prefs.covers ? "On" : "Off";
             case REPEAT: return app.prefs.repeat ? "On" : "Off";
+            case LOOK: return app.prefs.light ? "Light" : "Dark";
             case SERVER: return app.api.server();
             default: return "ResyTube " + ResyTube.VERSION;
         }
@@ -72,6 +75,7 @@ public final class SettingsScreen extends ListScreen
                 break;
             case COVERS: app.prefs.covers = !app.prefs.covers; break;
             case REPEAT: app.prefs.repeat = !app.prefs.repeat; break;
+            case LOOK: app.prefs.light = !app.prefs.light; Theme.apply(app.prefs.light); break;
             case SERVER:
                 app.askText("Server", app.api.server(), 128, new ResyTube.TextResult()
                 {

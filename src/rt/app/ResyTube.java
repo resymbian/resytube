@@ -24,7 +24,7 @@ import rt.ui.SettingsScreen;
 /** The MIDlet: owns the services and the stack of screens. */
 public final class ResyTube extends MIDlet
 {
-    public static final String VERSION = "0.2.2";
+    public static final String VERSION = "0.3.0";
 
     public final Prefs prefs = new Prefs();
     public final Favorites favorites = new Favorites();
@@ -40,6 +40,7 @@ public final class ResyTube extends MIDlet
         if (display != null) { return; }
         display = Display.getDisplay(this);
         prefs.load();
+        rt.ui.Theme.apply(prefs.light);
         favorites.load();
         api = new S60Tube(prefs.server);
         playback = new Playback(api, prefs);

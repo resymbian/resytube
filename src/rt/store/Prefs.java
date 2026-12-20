@@ -21,6 +21,7 @@ public final class Prefs
     public boolean covers = true;
     public boolean repeat = false;
     public int volume = 70;
+    public boolean light = false;
     public final Vector recent = new Vector();
 
     public void load()
@@ -41,6 +42,7 @@ public final class Prefs
                 int n = in.readUnsignedByte();
                 recent.removeAllElements();
                 for (int i = 0; i < n && i < MAX_RECENT; i++) { recent.addElement(in.readUTF()); }
+                if (version >= 2) { light = in.readBoolean(); }
                 if (version < 1) { server = ""; }
             }
             finally { rs.closeRecordStore(); }
@@ -54,7 +56,7 @@ public final class Prefs
         {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream(256);
             DataOutputStream out = new DataOutputStream(bytes);
-            out.writeByte(1);
+            out.writeByte(2);
             out.writeUTF(server);
             out.writeByte(sound);
             out.writeBoolean(covers);
@@ -62,6 +64,7 @@ public final class Prefs
             out.writeByte(volume);
             out.writeByte(recent.size());
             for (int i = 0; i < recent.size(); i++) { out.writeUTF((String) recent.elementAt(i)); }
+            out.writeBoolean(light);
             byte[] data = bytes.toByteArray();
             RecordStore rs = RecordStore.openRecordStore(STORE, true);
             try
