@@ -15,6 +15,16 @@ public final class Markup
         return b < 0 ? null : s.substring(a, b);
     }
 
+    /** Last index of {@code needle} that starts at or before {@code from}; CLDC has no String.lastIndexOf(String, int). */
+    public static int lastIndexOf(String s, String needle, int from)
+    {
+        for (int i = Math.min(from, s.length() - needle.length()); i >= 0; i--)
+        {
+            if (s.startsWith(needle, i)) { return i; }
+        }
+        return -1;
+    }
+
     public static String text(String html)
     {
         StringBuffer out = new StringBuffer(html.length());

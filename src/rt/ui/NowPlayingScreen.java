@@ -96,19 +96,25 @@ public final class NowPlayingScreen extends Screen implements Playback.Listener,
         int color = Theme.MUTED;
         switch (pb.state())
         {
-            case Playback.LOADING: status = "Loading..."; break;
-            case Playback.PLAYING: status = app.prefs.sound == Prefs.SOUND_SPEAKER ? "Playing - speaker sound" : "Playing"; break;
+            case Playback.LOADING: status = pb.shapedKb() > 0 ? "Loading... " + pb.shapedKb() + " kB" : "Loading..."; break;
+            case Playback.PLAYING: status = pb.filtered() ? "Playing - speaker sound (" + pb.shapedKb() + " kB)" : "Playing"; break;
             case Playback.PAUSED: status = "Paused"; break;
             case Playback.FAILED: status = pb.error(); color = Theme.ERROR; break;
             default: status = pb.finished() ? "Finished" : ""; break;
         }
-        String remark = pb.notice();
-        if (remark.length() > 0)
+        String remark = pb.state() == Playback.FAILED ? "" : pb.notice();
+        if (pb.state() == Playback.FAILED)
         {
             g.setFont(Theme.SMALL);
             g.setColor(Theme.ERROR);
-            g.drawString(Theme.fit(remark, Theme.SMALL, width - 24), width / 2,
-                    bottom - Theme.BODY.getHeight() - Theme.SMALL.getHeight() - 10, Graphics.TOP | Graphics.HCENTER);
+            wrapped(g, status, Theme.SMALL, 12, bottom - Theme.SMALL.getHeight() * 4 - 4, width - 24, 4);
+            status = "";
+        }
+        else if (remark.length() > 0)
+        {
+            g.setFont(Theme.SMALL);
+            g.setColor(Theme.ERROR);
+            wrapped(g, remark, Theme.SMALL, 12, bottom - Theme.SMALL.getHeight() * 3 - Theme.BODY.getHeight() - 8, width - 24, 3);
         }
         y = bottom - Theme.BODY.getHeight() - 8;
         g.setFont(Theme.BODY);

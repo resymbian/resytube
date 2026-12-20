@@ -63,7 +63,7 @@ public final class S60Tube
         int nav = html.indexOf("action=next");
         if (nav >= 0)
         {
-            int start = html.lastIndexOf("href=\"", nav);
+            int start = Markup.lastIndexOf(html, "href=\"", nav);
             int end = start < 0 ? -1 : html.indexOf('"', start + 6);
             if (start >= 0 && end > start) { page.next = Markup.unescape(html.substring(start + 6, end)); }
         }

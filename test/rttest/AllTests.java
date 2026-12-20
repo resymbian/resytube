@@ -25,6 +25,16 @@ public final class AllTests
         return b;
     }
 
+    static void collect(File dir, java.util.List out)
+    {
+        File[] list = dir.listFiles();
+        for (int i = 0; list != null && i < list.length; i++)
+        {
+            if (list[i].isDirectory()) { collect(list[i], out); }
+            else if (list[i].getName().endsWith(".java")) { out.add(list[i]); }
+        }
+    }
+
     static byte[] drain(InputStream in) throws IOException
     {
         ByteArrayOutputStream o = new ByteArrayOutputStream();
@@ -36,6 +46,24 @@ public final class AllTests
 
     public static void main(String[] a) throws Exception
     {
+        // Calls that compile on a desktop JDK but do not exist in CLDC 1.1 (this one cost a day on a real phone's VM)
+        String[] banned = { "lastIndexOf(\"", "StringBuilder", ".split(", "String.format", ".replaceAll(", ".matches(",
+                ".replace(\"", ".contains(\"", ".isEmpty()" };
+        java.util.List files = new java.util.ArrayList();
+        collect(new File(a[2]), files);
+        boolean clean = true;
+        for (int i = 0; i < files.size(); i++)
+        {
+            String text = new String(read(((File) files.get(i)).getPath()), "UTF-8");
+            for (int k = 0; k < banned.length; k++)
+            {
+                int at = text.indexOf(banned[k]);
+                // Vector.isEmpty() and List.contains() on collections are fine; strings are what CLDC lacks.
+                if (at >= 0 && !banned[k].equals(".isEmpty()")) { clean = false; System.out.println("      " + files.get(i) + ": " + banned[k]); }
+            }
+        }
+        check(clean, "no calls missing from CLDC 1.1");
+
         // Search page
         Page p = S60Tube.parse(new String(read(a[0] + "/search.html"), "UTF-8"));
         check(p.tracks.size() >= 10, "search page gives tracks (" + p.tracks.size() + ")");
@@ -46,6 +74,7 @@ public final class AllTests
         check(t.seconds() == 322, "duration 5:22 = 322 s, got " + t.seconds());
         check(((Track) p.tracks.elementAt(0)).seconds() == 4275, "duration 1:11:15");
         check(p.next != null && p.next.indexOf("action=next") > 0, "next page link");
+        check(Http.utf8("a\u00c3\u00a9 \u00f0\u009f\u0094\u00a5 \u00e2\u0082\u00ac".getBytes("ISO-8859-1")).equals("a\u00e9   \u20ac"), "utf-8 by hand, emoji become a space");
         check(Markup.unescape("a &amp; b &#233; &lt;").equals("a & b \u00e9 <"), "entities");
         check(Http.encode("daft punk \u00e9").equals("daft%20punk%20%C3%A9"), "query encoding");
         check(Http.absolute("http://h/x/y", "/z").equals("http://h/z"), "absolute path link");
@@ -70,6 +99,12 @@ public final class AllTests
             headers++;
         }
         check(aligned && at == out.length, "output is a clean run of " + headers + " frames");
+
+        // VBR with 320 kbit frames: the rewritten scalefactors need more bits than the frame holds, so the
+        // filter has to use the bit reservoir (regression: "frame N does not fit" on a real song)
+        Mp3Filter v = new Mp3Filter(new ByteArrayInputStream(read(a[3])), Mp3Voicing.speaker());
+        byte[] vo = drain(v);
+        check(v.plain == 0 && v.frames > 300 && vo.length > 100000, "VBR 320k stream rewritten whole (frames " + v.frames + ", plain " + v.plain + ")");
 
         // Not MPEG-1 Layer III: left alone
         byte[] other = new byte[2000];

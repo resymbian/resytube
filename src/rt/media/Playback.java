@@ -39,6 +39,7 @@ public final class Playback implements PlayerListener
     private InputStream stream;
     private HttpConnection connection;
     private boolean filtered;
+    private Mp3Filter shaper;
     private String notice = "";
     private long clockStart;
     private long clockHeld = -1;
@@ -61,6 +62,8 @@ public final class Playback implements PlayerListener
     /** A short remark about how this song is being played, or empty. */
     public synchronized String notice() { return notice; }
     public synchronized boolean filtered() { return filtered; }
+    /** Kilobytes of the song the speaker filter has read, 0 when it is not in use. */
+    public long shapedKb() { Mp3Filter f = shaper; return f == null ? 0 : f.consumed / 1024; }
     /** True when the last song played to its end. */
     public synchronized boolean finished() { return finished; }
     public synchronized int size() { return queue.size(); }
@@ -130,9 +133,12 @@ public final class Playback implements PlayerListener
                     else
                     {
                         hc = (HttpConnection) Connector.open(api.streamUrl(track));
+                        hc.setRequestProperty("User-Agent", rt.net.Http.USER_AGENT);
                         raw = hc.openInputStream();
                     }
-                    in = new Mp3Filter(raw, Mp3Voicing.speaker());
+                    Mp3Filter shape = new Mp3Filter(raw, Mp3Voicing.speaker());
+                    shaper = shape;
+                    in = shape;
                     p = Manager.createPlayer(in, "audio/mpeg");
                     p.addPlayerListener(this);
                     p.realize();
@@ -146,7 +152,7 @@ public final class Playback implements PlayerListener
                     closeQuietly(in, hc);
                     in = null;
                     hc = null;
-                    remark = "Speaker sound failed here, playing original";
+                    remark = "Speaker sound failed: " + describe(t) + ". Playing original.";
                 }
             }
             if (p == null)
@@ -195,7 +201,7 @@ public final class Playback implements PlayerListener
             {
                 if (gen != generation) { return; }
                 state = FAILED;
-                error = describe(t);
+                error = (remark.length() > 0 ? remark + " " : "") + describe(t);
             }
         }
         changed();
@@ -323,6 +329,7 @@ public final class Playback implements PlayerListener
         stream = null;
         connection = null;
         filtered = false;
+        shaper = null;
         notice = "";
         if (p != null)
         {

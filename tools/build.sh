@@ -5,7 +5,7 @@
 #
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="0.1.0"
+VERSION="0.1.1"
 [ "${1:-}" = "test" ] && VERSION="${RT_TEST_VERSION:-0.1.1}"
 NAME="ResyTube"
 MIDLET="rt.app.ResyTube"
@@ -39,7 +39,7 @@ cp -R "$ROOT/res/." "$PREVER/"
 # Test builds carry a short song so the player can be tried with no network: ./tools/build.sh test
 if [ "${1:-}" = "test" ]; then cp "$ROOT/test/res/selftest.mp3" "$PREVER/"; ARTIFACT="$ARTIFACT-test"; fi
 
-PERM="javax.microedition.io.Connector.http, javax.microedition.io.Connector.file.read, javax.microedition.io.Connector.file.write"
+PERM="javax.microedition.io.Connector.http, javax.microedition.io.Connector.socket, javax.microedition.io.Connector.file.read, javax.microedition.io.Connector.file.write"
 cat > "$BUILD/MANIFEST.MF" <<EOF
 Manifest-Version: 1.0
 MIDlet-1: $NAME, /icon.png, $MIDLET

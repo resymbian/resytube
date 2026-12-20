@@ -41,8 +41,26 @@ public final class Mp3Filter extends InputStream
     private byte[] out = new byte[0];
     private int outPos;
 
+    // Output side: frames wait here until no later granule can still start inside their data area.
+    private static final int MAX_RESERVOIR = 511;
+    private byte[] mainBuf = new byte[0];      // main-data bytes, mainBase = stream index of mainBuf[0]
+    private long mainBase;
+    private long capacity;                     // main-data bytes of all frames queued so far
+    private long cursor;                       // where the next granule data may begin
+    private final java.util.Vector waiting = new java.util.Vector();   // OutFrame, oldest first
+    private final java.io.ByteArrayOutputStream ready = new java.io.ByteArrayOutputStream();
+    private boolean eof;
+
+    private static final class OutFrame
+    {
+        byte[] head;       // 4 header bytes + side information
+        long from, to;     // data area in the main-data stream
+    }
+
     /** Frames rewritten, and frames that had to be left plain. For tests and logs. */
     public int frames;
+    /** Source bytes read so far (a progress figure for the screen). */
+    public volatile long consumed;
     public int plain;
 
     public Mp3Filter(InputStream src, Mp3Voicing voicing)
@@ -96,11 +114,33 @@ public final class Mp3Filter extends InputStream
             return true;
         }
         if (!started) { started = true; skipTag(); }
-        int h0;
-        int h1;
-        int h2;
-        int h3;
-        h0 = next(); h1 = next(); h2 = next(); h3 = next();
+        while (true)
+        {
+            if (ready.size() > 0)
+            {
+                out = ready.toByteArray();
+                ready.reset();
+                outPos = 0;
+                return true;
+            }
+            if (eof)
+            {
+                if (waiting.isEmpty()) { ended = true; return false; }
+                flush(true);
+                continue;
+            }
+            readFrame();
+            if (passthrough) { return fill(); }
+        }
+    }
+
+    /** Reads and rewrites one source frame; sets {@code eof} at the end of the stream. */
+    private void readFrame() throws IOException
+    {
+        int h0 = next();
+        int h1 = next();
+        int h2 = next();
+        int h3 = next();
         if (!checked)
         {
             checked = true;
@@ -110,14 +150,14 @@ public final class Mp3Filter extends InputStream
                 pending = new byte[] { (byte) h0, (byte) h1, (byte) h2, (byte) h3 };
                 pendingLen = 4;
                 passthrough = true;
-                return fill();
+                return;
             }
         }
         while (!(h3 < 0) && !valid(h0, h1, h2, h3))
         {
             h0 = h1; h1 = h2; h2 = h3; h3 = next();
         }
-        if (h3 < 0) { ended = true; return false; }
+        if (h3 < 0) { eof = true; return; }
 
         int bitrate = BITRATE[(h2 >> 4) & 15];
         int rate = RATE[(h2 >> 2) & 3];
@@ -129,14 +169,12 @@ public final class Mp3Filter extends InputStream
         while (got < length)
         {
             int n = src.read(frame, got, length - got);
-            if (n < 0) { ended = true; return false; }
+            if (n < 0) { eof = true; return; }
             got += n;
         }
-        byte[] rewritten = rewrite(frame, h1, h2, h3, rate);
-        if (rewritten == null) { ended = true; return false; }
-        out = rewritten;
-        outPos = 0;
-        return true;
+        consumed += length;
+        rewrite(frame, h1, h2, h3, rate);
+        flush(false);
     }
 
     private int next() throws IOException
@@ -223,7 +261,7 @@ public final class Mp3Filter extends InputStream
         boolean shortType() { return switching == 1 && blockType == 2 && mixed == 0; }
     }
 
-    private byte[] rewrite(byte[] frame, int h1, int h2, int h3, int rate) throws IOException
+    private void rewrite(byte[] frame, int h1, int h2, int h3, int rate) throws IOException
     {
         boolean crc = (h1 & 1) == 0;
         int mode = (h3 >> 6) & 3;
@@ -231,7 +269,7 @@ public final class Mp3Filter extends InputStream
         int sideLen = channels == 1 ? 17 : 32;
         int sideAt = 4 + (crc ? 2 : 0);
         int mainAt = sideAt + sideLen;
-        if (mainAt > frame.length) { return new byte[0]; }
+        if (mainAt > frame.length) { return; }
 
         // Side information.
         int bp = 0;
@@ -311,24 +349,91 @@ public final class Mp3Filter extends InputStream
                 putGranule(side, data, g[gr][ch]);
             }
         }
-        int needed = 4 + sideLen + data.bytes();
-        int pick = -1;
-        for (int i = 1; i <= 14; i++)
-        {
-            if (144000 * BITRATE[i] / rate >= needed) { pick = i; break; }
-        }
-        if (pick < 0) { throw new IOException("frame does not fit"); }
-        int total = 144000 * BITRATE[pick] / rate;
-        byte[] outFrame = new byte[total];
-        outFrame[0] = (byte) 0xFF;
-        outFrame[1] = (byte) 0xFB;                                  // MPEG-1, Layer III, no CRC
-        outFrame[2] = (byte) ((pick << 4) | (h2 & 0x0C));           // bit rate, sample rate, no padding
-        outFrame[3] = (byte) h3;
-        System.arraycopy(side.buf, 0, outFrame, 4, Math.min(sideLen, side.buf.length));
-        System.arraycopy(data.buf, 0, outFrame, 4 + sideLen, data.bytes());
+        queue(side, data, h2, h3, rate, sideLen);
         frames++;
         trim();
-        return outFrame;
+    }
+
+    /** Places one frame's granule data after the previous one and picks the smallest frame that holds it. */
+    private void queue(Bits.Writer side, Bits.Writer data, int h2, int h3, int rate, int sideLen) throws IOException
+    {
+        int len = data.bytes();
+        int pick = -1;
+        long start = 0;
+        for (int i = 1; i <= 14 && pick < 0; i++)
+        {
+            long room = 144000 * BITRATE[i] / rate - 4 - sideLen;
+            long from = Math.max(cursor, capacity - MAX_RESERVOIR);
+            if (from + len <= capacity + room) { pick = i; start = from; }
+        }
+        if (pick < 0)
+        {
+            // Too big even for the largest frame: play this one as silence rather than stop the song.
+            plain++;
+            data = new Bits.Writer();
+            len = 0;
+            pick = 1;
+            start = Math.max(cursor, capacity - MAX_RESERVOIR);
+            for (int i = 0; i < side.buf.length; i++) { side.buf[i] = 0; }
+        }
+        long room = 144000 * BITRATE[pick] / rate - 4 - sideLen;
+        int mdb = (int) (capacity - start);
+        side.buf[0] = (byte) (mdb >> 1);
+        side.buf[1] = (byte) ((side.buf[1] & 0x7F) | ((mdb & 1) << 7));
+        // data into the main-data stream
+        long end = start + len;
+        long need = end - mainBase;
+        if (need > mainBuf.length)
+        {
+            byte[] bigger = new byte[(int) Math.max(need, mainBuf.length * 2L)];
+            System.arraycopy(mainBuf, 0, bigger, 0, mainBuf.length);
+            mainBuf = bigger;
+        }
+        System.arraycopy(data.buf, 0, mainBuf, (int) (start - mainBase), len);
+        cursor = end;
+
+        OutFrame f = new OutFrame();
+        f.head = new byte[4 + sideLen];
+        f.head[0] = (byte) 0xFF;
+        f.head[1] = (byte) 0xFB;                                  // MPEG-1, Layer III, no CRC
+        f.head[2] = (byte) ((pick << 4) | (h2 & 0x0C));           // bit rate, sample rate, no padding
+        f.head[3] = (byte) h3;
+        System.arraycopy(side.buf, 0, f.head, 4, sideLen);
+        f.from = capacity;
+        f.to = capacity + room;
+        capacity += room;
+        waiting.addElement(f);
+        int needBuf = (int) (capacity - mainBase);
+        if (needBuf > mainBuf.length)
+        {
+            byte[] bigger = new byte[needBuf];
+            System.arraycopy(mainBuf, 0, bigger, 0, mainBuf.length);
+            mainBuf = bigger;
+        }
+    }
+
+    /** Writes out the frames no later granule can reach into any more (all of them at the end). */
+    private void flush(boolean all)
+    {
+        long safe = Math.max(cursor, capacity - MAX_RESERVOIR);
+        while (!waiting.isEmpty())
+        {
+            OutFrame f = (OutFrame) waiting.elementAt(0);
+            if (!all && f.to > safe) { break; }
+            waiting.removeElementAt(0);
+            ready.write(f.head, 0, f.head.length);
+            ready.write(mainBuf, (int) (f.from - mainBase), (int) (f.to - f.from));
+        }
+        // forget what has been written
+        long keepFrom = waiting.isEmpty() ? capacity : ((OutFrame) waiting.elementAt(0)).from;
+        if (keepFrom - mainBase > 4096)
+        {
+            int cut = (int) (keepFrom - mainBase);
+            byte[] keep = new byte[mainBuf.length - cut];
+            System.arraycopy(mainBuf, cut, keep, 0, keep.length);
+            mainBuf = keep;
+            mainBase += cut;
+        }
     }
 
     private void append(byte[] a, int off, int len)

@@ -52,7 +52,9 @@ public final class ResultsScreen extends ListScreen implements Thumbs.Listener
                 }
                 catch (Throwable t)
                 {
-                    error = t.getMessage() == null ? "Could not load" : t.getMessage();
+                    String name = t.getClass().getName();
+                    name = name.substring(name.lastIndexOf('.') + 1);
+                    error = (t.getMessage() == null ? name : name + ": " + t.getMessage());
                 }
                 loading = false;
                 repaint();
@@ -100,9 +102,18 @@ public final class ResultsScreen extends ListScreen implements Thumbs.Listener
             }
             return;
         }
-        g.setFont(Theme.BODY);
+        g.setFont(Theme.SMALL);
         g.setColor(color);
-        g.drawString(Theme.fit(text, Theme.BODY, width - 24), width / 2, top + 30, Graphics.TOP | Graphics.HCENTER);
+        int y = top + 20;
+        int at = 0;
+        while (at < text.length() && y < bottom - Theme.SMALL.getHeight())
+        {
+            int end = text.length();
+            while (end > at + 1 && Theme.SMALL.substringWidth(text, at, end - at) > width - 24) { end--; }
+            g.drawString(text.substring(at, end), 12, y, Graphics.TOP | Graphics.LEFT);
+            y += Theme.SMALL.getHeight() + 2;
+            at = end;
+        }
     }
 
     private String dots() { return "...".substring(0, 1 + spin % 3); }
