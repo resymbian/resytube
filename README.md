@@ -4,7 +4,7 @@
 
 Music player for Symbian S60 / J2ME phones. Searches [S60Tube](https://s60tube.io.vn/) and plays the MP3 stream.
 
-- Clean dark interface, keys only: search, queue, now playing.
+- Clean dark interface, keys only: search, favorites, now playing.
 - **Speaker sound**: reshapes the MP3 for a phone speaker (turns the bass the speaker cannot play down, raises the rest) without decoding it, so it costs the phone almost nothing.
 - Falls back to the original stream if a phone will not take the reshaped one.
 
